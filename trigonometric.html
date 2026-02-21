@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>三角函數全家桶：Sin, Cos, Tan 視覺化 (完美修復版)</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #111;
+            color: white;
+            font-family: sans-serif;
+        }
+
+        #info {
+            position: absolute;
+            top: 10px;
+            width: 100%;
+            text-align: center;
+            pointer-events: none;
+            z-index: 100;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 24px;
+            text-shadow: 0 0 10px rgba(0,0,0,0.8);
+        }
+
+        p {
+            font-size: 16px;
+            margin-top: 5px;
+            line-height: 1.5;
+        }
+
+        .red {
+            color: #ff3366;
+            font-weight: bold;
+        }
+
+        .blue {
+            color: #33ccff;
+            font-weight: bold;
+        }
+
+        .green {
+            color: #33ff33;
+            font-weight: bold;
+        }
+    </style>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="info">
+        <h1>三角函數的魔法軌跡</h1>
+        <p>
+            <span class="red">Sin 正弦 (垂直)</span> |
+            <span class="blue">Cos 餘弦 (水平)</span> |
+            <span class="green">Tan 正切 (切線)</span>
+        </p>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
+
+        const scene = new THREE.Scene();
+        // 攝影機稍微往右移 (X=10) 並拉遠 (Z=80)，確保波浪和圓圈都在最佳視野內
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(10, 0, 80);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        const params = {
+            radius: 4,
+            speed: 1.0,
+            isPaused: false,
+            showSin: true,
+            showCos: true,
+            showTan: true,
+            clearWave: function () {
+                sinPoints.length = 0; cosPoints.length = 0; tanPoints.length = 0;
+            }
+        };
+
+        const gui = new GUI();
+        gui.add(params, 'radius', 2, 16).name('魔法圈大小').onChange(updateCircle);
+        gui.add(params, 'speed', 0.1, 3).name('轉動速度');
+        gui.add(params, 'isPaused').name('暫停動畫');
+        gui.add(params, 'showSin').name('顯示 Sin (紅)');
+        gui.add(params, 'showCos').name('顯示 Cos (藍)');
+        gui.add(params, 'showTan').name('顯示 Tan (綠)');
+        gui.add(params, 'clearWave').name('清除波浪');
+
+        const clock = new THREE.Clock();
+        let totalTime = 0;
+
+        // 全域偏移量：將魔法圈固定在左側
+        const offsetX = -15;
+
+        let circleGeo = new THREE.RingGeometry(params.radius - 0.05, params.radius + 0.05, 64);
+        const circleMat = new THREE.MeshBasicMaterial({ color: 0x555555, side: THREE.DoubleSide });
+        let circle = new THREE.Mesh(circleGeo, circleMat);
+        circle.position.set(offsetX, 0, 0);
+        scene.add(circle);
+
+        const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.4, 32, 32), new THREE.MeshBasicMaterial({ color: 0xffff00 }));
+        scene.add(sphere);
+
+        const matLineWhite = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 });
+        const matLineRed = new THREE.LineBasicMaterial({ color: 0xff3366, linewidth: 3 });
+        const matLineBlue = new THREE.LineBasicMaterial({ color: 0x33ccff, linewidth: 3 });
+        const matLineGreen = new THREE.LineBasicMaterial({ color: 0x33ff33, linewidth: 3 });
+
+        const radiusLine = new THREE.Line(new THREE.BufferGeometry(), matLineWhite);
+        scene.add(radiusLine);
+
+        const sinLine = new THREE.Line(new THREE.BufferGeometry(), matLineRed);
+        const cosLine = new THREE.Line(new THREE.BufferGeometry(), matLineBlue);
+        const tanLine = new THREE.Line(new THREE.BufferGeometry(), matLineGreen);
+        scene.add(sinLine);
+        scene.add(cosLine);
+        scene.add(tanLine);
+
+        const sinWave = new THREE.Line(new THREE.BufferGeometry(), matLineRed);
+        const cosWave = new THREE.Line(new THREE.BufferGeometry(), matLineBlue);
+        const tanWave = new THREE.Line(new THREE.BufferGeometry(), matLineGreen);
+        scene.add(sinWave);
+        scene.add(cosWave);
+        scene.add(tanWave);
+
+        const sinPoints = [], cosPoints = [], tanPoints = [];
+        const MAX_POINTS = 400;
+        const waveSpeed = 8;
+
+        function updateCircle() {
+            scene.remove(circle);
+            circleGeo.dispose();
+            // 【修復點 1】強制轉型為數字，防禦 JS 字串陷阱
+            const r = Number(params.radius);
+            circleGeo = new THREE.RingGeometry(r - 0.05, r + 0.05, 64);
+            circle = new THREE.Mesh(circleGeo, circleMat);
+            circle.position.set(offsetX, 0, 0);
+            scene.add(circle);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = clock.getDelta();
+            if (!params.isPaused) {
+                totalTime += params.speed * delta;
+            }
+            const theta = totalTime;
+
+            // 【修復點 1】強制轉型為數字
+            const r = Number(params.radius);
+
+            const cos_val = r * Math.cos(theta);
+            const sin_val = r * Math.sin(theta);
+            const tan_val = r * Math.tan(theta);
+
+            sphere.position.set(offsetX + cos_val, sin_val, 0);
+
+            sinLine.geometry.setFromPoints([new THREE.Vector3(offsetX + cos_val, 0, 0), new THREE.Vector3(offsetX + cos_val, sin_val, 0)]);
+            cosLine.geometry.setFromPoints([new THREE.Vector3(offsetX, 0, 0), new THREE.Vector3(offsetX + cos_val, 0, 0)]);
+
+            const maxTanDisplay = r * 4;
+            const display_tan = Math.min(Math.max(tan_val, -maxTanDisplay), maxTanDisplay);
+
+            tanLine.geometry.setFromPoints([new THREE.Vector3(offsetX + r, 0, 0), new THREE.Vector3(offsetX + r, display_tan, 0)]);
+            radiusLine.geometry.setFromPoints([new THREE.Vector3(offsetX, 0, 0), new THREE.Vector3(offsetX + r, display_tan, 0)]);
+
+            if (!params.isPaused) {
+                sinPoints.unshift(sin_val);
+                cosPoints.unshift(cos_val);
+                tanPoints.unshift(tan_val);
+                if (sinPoints.length > MAX_POINTS) {
+                    sinPoints.pop(); cosPoints.pop(); tanPoints.pop();
+                }
+            }
+
+            // 【修復點 1】全部使用確保是數字的變數運算，不再發生字串相加
+            const waveStartX = offsetX + r + 3;
+
+            const currentSinWave = [], currentCosWave = [], currentTanWave = [];
+            for (let i = 0; i < sinPoints.length; i++) {
+                const waveX = waveStartX + (i * waveSpeed * 0.016);
+                currentSinWave.push(new THREE.Vector3(waveX, sinPoints[i], 0));
+                currentCosWave.push(new THREE.Vector3(waveX, cosPoints[i], 0));
+
+                const display_tan_wave = Math.min(Math.max(tanPoints[i], -maxTanDisplay), maxTanDisplay);
+                currentTanWave.push(new THREE.Vector3(waveX, display_tan_wave, 0));
+
+                // 【修復點 2】直接將 NaN 塞入陣列，交由 setFromPoints 統一管理緩衝區，完美解決記憶體溢出
+                if (i < sinPoints.length - 1 && Math.abs(tanPoints[i] - tanPoints[i + 1]) > maxTanDisplay) {
+                    currentTanWave.push(new THREE.Vector3(NaN, NaN, NaN));
+                }
+            }
+
+            sinWave.geometry.setFromPoints(currentSinWave);
+            cosWave.geometry.setFromPoints(currentCosWave);
+            tanWave.geometry.setFromPoints(currentTanWave);
+
+            sinLine.visible = params.showSin; sinWave.visible = params.showSin;
+            cosLine.visible = params.showCos; cosWave.visible = params.showCos;
+            tanLine.visible = params.showTan; tanWave.visible = params.showTan;
+            radiusLine.visible = params.showTan;
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
